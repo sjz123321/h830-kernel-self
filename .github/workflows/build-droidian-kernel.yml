@@ -20,13 +20,20 @@ jobs:
           cp -a builder/droidian kernel/
           chmod +x kernel/debian/rules
           chmod +x kernel/debian/initramfs-overlay/scripts/init-bottom/99-lge-h830-vendor
-          mkdir -p out
+          cd kernel
+          git checkout -b droidian
+          git config user.email "builder@droidian.local"
+          git config user.name "Droidian Builder"
+          git add debian droidian
+          git commit -m "Add Droidian API 32 packaging for LG G5 H830"
+          cd "${{ github.workspace }}"
+          mkdir -p out/sources
 
       - name: Build Droidian kernel packages in container
         run: |
           docker run --rm \
-            -v "${{ github.workspace }}/kernel:/buildd/sources" \
             -v "${{ github.workspace }}/out:/buildd" \
+            -v "${{ github.workspace }}/kernel:/buildd/sources" \
             quay.io/droidian/build-essential:current-amd64 \
             bash -lc '
               set -euo pipefail
@@ -35,19 +42,12 @@ jobs:
               apt-get install -y --no-install-recommends linux-packaging-snippets cpio file python3
 
               cd /buildd/sources
-              git config user.email "builder@droidian.local"
-              git config user.name "Droidian Builder"
-
-              if [ ! -f debian/changelog ]; then
-                PKG_DATE=$(date -R)
-                cat > debian/changelog <<EOF
-          linux-android-lge-h830 (4.4.302-1) bookworm; urgency=medium
-
-            * Initial Droidian API 32 kernel build for LG G5 H830.
-
-           -- Droidian Builder <builder@droidian.local>  ${PKG_DATE}
-          EOF
-              fi
+              git config --global --add safe.directory "*"
+              git config --global user.email "builder@droidian.local"
+              git config --global user.name "Droidian Builder"
+              pwd
+              ls -la .git
+              git rev-parse --abbrev-ref HEAD
 
               rm -f debian/control
               debian/rules debian/control
