@@ -24,7 +24,7 @@ jobs:
           git checkout -b droidian
           git config user.email "builder@droidian.local"
           git config user.name "Droidian Builder"
-          git add debian droidian
+          git add -f debian droidian
           git commit -m "Add Droidian API 32 packaging for LG G5 H830"
           cd "${{ github.workspace }}"
           mkdir -p out/sources
