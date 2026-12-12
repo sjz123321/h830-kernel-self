@@ -21,11 +21,18 @@ jobs:
           chmod +x kernel/debian/rules
           chmod +x kernel/debian/initramfs-overlay/scripts/init-bottom/99-lge-h830-vendor
           cd kernel
+          if ls ../builder/patches/*.patch >/dev/null 2>&1; then
+            for p in ../builder/patches/*.patch; do
+              echo "Applying patch: $p"
+              git apply "$p"
+            done
+          fi
           git checkout -b droidian
           git config user.email "builder@droidian.local"
           git config user.name "Droidian Builder"
+          git add -A
           git add -f debian droidian
-          git commit -m "Add Droidian API 32 packaging for LG G5 H830"
+          git commit -m "Add Droidian API 32 packaging and AppArmor Clang fix for LG G5 H830"
           cd "${{ github.workspace }}"
           mkdir -p out/sources
 
@@ -57,7 +64,11 @@ jobs:
               echo "=== Available Android toolchains in apt ==="
               apt-cache search "gcc-4.9-aarch64-linux-android|clang-android-" || true
 
-              RELENG_HOST_ARCH=arm64 releng-build-package 2>&1 | tee /buildd/build.log
+              if ! RELENG_HOST_ARCH=arm64 releng-build-package 2>&1 | tee /buildd/build.log; then
+                echo "=== COMPILER ERRORS ==="
+                grep -n -C 3 "error:" /buildd/build.log | tail -n 80 || true
+                exit 1
+              fi
 
               echo "=== Built artifacts in /buildd ==="
               ls -la /buildd/*.deb || true
