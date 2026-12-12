@@ -1,0 +1,114 @@
+name: Build Droidian Kernel (LG G5 H830)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kernel-builder
+        uses: actions/checkout@v4
+        with:
+          path: builder
+
+      - name: Shallow clone LineageOS 19.1 msm8996 kernel
+        run: |
+          git clone --depth=1 -b lineage-19.1 https://github.com/LineageOS/android_kernel_lge_msm8996.git kernel
+          cp -a builder/debian kernel/
+          cp -a builder/droidian kernel/
+          chmod +x kernel/debian/rules
+          chmod +x kernel/debian/initramfs-overlay/scripts/init-bottom/99-lge-h830-vendor
+          mkdir -p out
+
+      - name: Build Droidian kernel packages in container
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/kernel:/buildd/sources" \
+            -v "${{ github.workspace }}/out:/buildd" \
+            quay.io/droidian/build-essential:current-amd64 \
+            bash -lc '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends linux-packaging-snippets cpio file python3
+
+              cd /buildd/sources
+              git config user.email "builder@droidian.local"
+              git config user.name "Droidian Builder"
+
+              if [ ! -f debian/changelog ]; then
+                PKG_DATE=$(date -R)
+                cat > debian/changelog <<EOF
+          linux-android-lge-h830 (4.4.302-1) bookworm; urgency=medium
+
+            * Initial Droidian API 32 kernel build for LG G5 H830.
+
+           -- Droidian Builder <builder@droidian.local>  ${PKG_DATE}
+          EOF
+              fi
+
+              rm -f debian/control
+              debian/rules debian/control
+              echo "=== Generated debian/control ==="
+              cat debian/control
+
+              echo "=== Available Android toolchains in apt ==="
+              apt-cache search "gcc-4.9-aarch64-linux-android|clang-android-" || true
+
+              RELENG_HOST_ARCH=arm64 releng-build-package 2>&1 | tee /buildd/build.log
+
+              echo "=== Built artifacts in /buildd ==="
+              ls -la /buildd/*.deb || true
+
+              BOOT_DEB=$(find /buildd -maxdepth 1 -name "linux-bootimage-*.deb" | head -n 1)
+              if [ -z "$BOOT_DEB" ]; then
+                echo "ERROR: linux-bootimage-*.deb not produced"
+                exit 1
+              fi
+
+              rm -rf /tmp/extract-boot
+              mkdir -p /tmp/extract-boot
+              dpkg-deb -x "$BOOT_DEB" /tmp/extract-boot
+              BOOT_IMG=$(find /tmp/extract-boot -name "boot.img*" | head -n 1)
+              cp -v "$BOOT_IMG" /buildd/boot.img
+
+              IMAGE_DEB=$(find /buildd -maxdepth 1 -name "linux-image-*.deb" | head -n 1)
+              if [ -n "$IMAGE_DEB" ]; then
+                rm -rf /tmp/extract-image
+                mkdir -p /tmp/extract-image
+                dpkg-deb -x "$IMAGE_DEB" /tmp/extract-image
+                CFG_FILE=$(find /tmp/extract-image -name "config-*" | head -n 1 || true)
+                [ -n "$CFG_FILE" ] && cp -v "$CFG_FILE" /buildd/kernel.config
+              elif [ -f /buildd/sources/out/KERNEL_OBJ/.config ]; then
+                cp -v /buildd/sources/out/KERNEL_OBJ/.config /buildd/kernel.config
+              fi
+
+              python3 - <<PYEOF
+          import gzip, struct, subprocess
+          data = open("/buildd/boot.img", "rb").read()
+          assert len(data) <= 41943040, f"boot.img too big: {len(data)}"
+          assert data[:8] == b"ANDROID!", f"Bad magic: {data[:8]!r}"
+          ksize, kaddr, rsize, raddr, ssize, saddr, tags, pagesize, hdr_ver, os_ver = struct.unpack("<10I", data[8:48])
+          print(f"boot.img size={len(data)} magic=ANDROID! ksize={ksize} kaddr=0x{kaddr:08x} rsize={rsize} raddr=0x{raddr:08x} tags=0x{tags:08x} pagesize={pagesize} hdr_ver={hdr_ver}")
+          assert pagesize == 4096 and kaddr == 0x80008000 and raddr == 0x81000000 and tags == 0x80000100
+          def align(n): return ((n + pagesize - 1) // pagesize) * pagesize
+          ramdisk_off = pagesize + align(ksize)
+          ramdisk_gz = data[ramdisk_off:ramdisk_off + rsize]
+          ramdisk_cpio = gzip.decompress(ramdisk_gz)
+          listing = subprocess.check_output(["cpio", "-t"], input=ramdisk_cpio).decode()
+          assert "scripts/init-bottom/99-lge-h830-vendor" in listing, "99-lge-h830-vendor missing from initramfs!"
+          print("Verified 99-lge-h830-vendor inside boot.img initramfs.")
+          PYEOF
+            '
+
+      - name: Upload boot.img and Debian packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: h830-droidian-kernel
+          path: |
+            out/boot.img
+            out/kernel.config
+            out/build.log
+            out/*.deb

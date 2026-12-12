@@ -1,0 +1,115 @@
+#!/bin/sh
+# Non-Treble Android 12.1 (LineageOS 19.1) /system/vendor & firmware mount hook for LG G5 H830
+
+PREREQ=""
+prereqs() {
+    echo "$PREREQ"
+}
+
+case "$1" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
+log_msg() {
+    echo "h830-vendor: $*" > /dev/kmsg 2>/dev/null || true
+}
+
+find_part() {
+    name="$1"
+    fallback="$2"
+    for candidate in         "/dev/disk/by-partlabel/${name}"         "/dev/disk/by-name/${name}"         "/dev/block/bootdevice/by-name/${name}"         "/dev/block/platform/soc/624000.ufshc/by-name/${name}"; do
+        if [ -e "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    if [ -n "$fallback" ] && [ -e "$fallback" ]; then
+        echo "$fallback"
+        return 0
+    fi
+    return 1
+}
+
+bind_into_android() {
+    src="$1"
+    rel="$2"
+    for base in "${rootmnt}/var/lib/lxc/android/rootfs" "${rootmnt}/android"; do
+        [ -d "$base" ] || continue
+        dst="${base}/${rel}"
+        if [ -L "$dst" ]; then
+            rm -f "$dst"
+        fi
+        mkdir -p "$dst"
+        if ! mountpoint -q "$dst" 2>/dev/null; then
+            if mount -o bind "$src" "$dst" 2>/dev/null; then
+                log_msg "bound $src -> $dst"
+            else
+                log_msg "WARN: failed bind $src -> $dst"
+            fi
+        fi
+    done
+}
+
+[ -d "${rootmnt}/android" ] || exit 0
+
+SYS_DEV=$(find_part "system" "/dev/sda16") || true
+if [ -z "$SYS_DEV" ]; then
+    log_msg "ERROR: system partition not found"
+    exit 0
+fi
+
+mkdir -p /run/los-system
+if ! mountpoint -q /run/los-system 2>/dev/null; then
+    if ! mount -t ext4 -o ro "$SYS_DEV" /run/los-system 2>/dev/null; then
+        log_msg "ERROR: failed to mount $SYS_DEV on /run/los-system"
+        exit 0
+    fi
+fi
+
+VENDOR_SRC=""
+if [ -d /run/los-system/system/vendor/lib64 ]; then
+    VENDOR_SRC="/run/los-system/system/vendor"
+elif [ -d /run/los-system/vendor/lib64 ]; then
+    VENDOR_SRC="/run/los-system/vendor"
+elif [ -d /run/los-system/system/vendor ]; then
+    VENDOR_SRC="/run/los-system/system/vendor"
+elif [ -d /run/los-system/vendor ]; then
+    VENDOR_SRC="/run/los-system/vendor"
+fi
+
+if [ -n "$VENDOR_SRC" ]; then
+    bind_into_android "$VENDOR_SRC" "vendor"
+else
+    log_msg "ERROR: vendor directory not found inside $SYS_DEV"
+fi
+
+# Mount extra H830 partitions expected by LineageOS 19.1 vendor blobs
+mount_extra_part() {
+    pname="$1"
+    fallback="$2"
+    fstype="$3"
+    opts="$4"
+    rel="$5"
+
+    dev=$(find_part "$pname" "$fallback") || return 0
+    mp="/run/h830-parts/${pname}"
+    mkdir -p "$mp"
+    if ! mountpoint -q "$mp" 2>/dev/null; then
+        if ! mount -t "$fstype" -o "$opts" "$dev" "$mp" 2>/dev/null; then
+            log_msg "WARN: mount failed $dev ($fstype) -> $mp"
+            return 0
+        fi
+    fi
+    bind_into_android "$mp" "$rel"
+}
+
+mount_extra_part "modem" "/dev/sde18" "vfat" "ro,shortname=lower,uid=1000,gid=1000,dmask=222,fmask=333" "firmware"
+mount_extra_part "persist" "/dev/sda15" "ext4" "nosuid,nodev,barrier=1,noatime,errors=continue" "persist"
+mount_extra_part "drm" "/dev/sda3" "ext4" "nosuid,nodev,barrier=1,noatime,errors=continue" "persist-lg"
+mount_extra_part "sns" "/dev/sda4" "ext4" "nosuid,nodev,barrier=1,noatime,errors=continue" "sns"
+mount_extra_part "mpt" "/dev/sda2" "ext4" "nosuid,nodev,barrier=1,noatime,errors=continue" "mpt"
+
+exit 0

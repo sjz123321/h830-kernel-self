@@ -1,0 +1,7 @@
+out/
+debian/files
+debian/*.debhelper*
+debian/*.substvars
+debian/linux-*/
+debian/path-override/
+debian/.debhelper/
