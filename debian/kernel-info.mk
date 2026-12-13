@@ -7,8 +7,8 @@ VARIANT = android
 # Kernel base version (LineageOS 19.1 kernel/lge/msm8996)
 KERNEL_BASE_VERSION = 4.4.302
 
-# Cmdline based on live H830 boot.img + LineageOS 19.1 msm8996-common + Droidian flags
-KERNEL_BOOTIMAGE_CMDLINE = androidboot.hardware=qcom user_debug=31 msm_rtb.filter=0x237 ehci-hcd.park=3 lpm_levels.sleep_disabled=1 cma=32M@0-0xffffffff androidboot.boot_devices=soc/624000.ufshc console=tty0 systemd.unified_cgroup_hierarchy=0 droidian.lvm.prefer
+# Cmdline based on live H830 / LineageOS 19.1 + Droidian non-LVM flags
+KERNEL_BOOTIMAGE_CMDLINE = androidboot.hardware=qcom user_debug=31 msm_rtb.filter=0x237 ehci-hcd.park=3 lpm_levels.sleep_disabled=1 cma=32M@0-0xffffffff androidboot.boot_devices=soc/624000.ufshc selinux=0 systemd.unified_cgroup_hierarchy=0
 
 DEVICE_VENDOR = lge
 DEVICE_MODEL = h830

@@ -97,7 +97,7 @@ jobs:
               fi
 
               python3 - <<PYEOF
-          import gzip, struct, subprocess
+          import gzip, os, struct, subprocess
           data = open("/buildd/boot.img", "rb").read()
           assert len(data) <= 41943040, f"boot.img too big: {len(data)}"
           assert data[:8] == b"ANDROID!", f"Bad magic: {data[:8]!r}"
@@ -111,6 +111,11 @@ jobs:
           listing = subprocess.check_output(["cpio", "-t"], input=ramdisk_cpio).decode()
           assert "scripts/init-bottom/99-lge-h830-vendor" in listing, "99-lge-h830-vendor missing from initramfs!"
           print("Verified 99-lge-h830-vendor inside boot.img initramfs.")
+          assert os.path.exists("/buildd/kernel.config"), "kernel.config missing!"
+          kcfg = open("/buildd/kernel.config", "r", encoding="utf-8", errors="replace").read()
+          assert "CONFIG_FRAMEBUFFER_CONSOLE=y" not in kcfg, "CONFIG_FRAMEBUFFER_CONSOLE=y must be disabled!"
+          assert "CONFIG_DEFAULT_SECURITY_SELINUX=y" in kcfg, "CONFIG_DEFAULT_SECURITY_SELINUX=y must be enabled!"
+          print("Verified kernel.config: fbcon disabled, SELinux default LSM enabled.")
           PYEOF
             '
 
